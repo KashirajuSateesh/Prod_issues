@@ -1,0 +1,38 @@
+1. The copilot gave confident answers from old policy versions.
+
+The hardest problem was at BNY: our copilot sometimes answered using an old, retired version of a policy, while still showing a real citation. So the answer looked correct and trustworthy, but it was wrong. In a bank, that's a compliance risk.
+
+Why it was complex:
+
+It was silent. Nothing crashed; there was no error. The answer looked perfect, so normal testing didn't catch it.
+The versions looked almost identical. Version 2 and version 3 of a settlement policy share about 90% of the same text. To vector search they mean the same thing, so it couldn't tell them apart.
+The fix wasn't in one place. The problem started in ingestion (version information wasn't captured consistently), showed up in retrieval, and had to be stopped before answer generation. I had to fix three layers, not one.
+
+What I did:
+
+Ingestion: tagged every chunk with policy ID, version, status and effective date, synced from the document system.
+Retrieval: added metadata filters so only active versions come back, plus hybrid search, so exact policy numbers match.
+Agents: built a policy validation agent that checks version, status and effective date before the answer is written, and escalates to a human if two versions conflict.
+Evaluation: added old-version trap questions to the golden dataset and the CI eval gate, so it can never come back unnoticed.
+
+Result: outdated-policy answers dropped to near zero, and the policy validation agent became a standard part of the design.
+
+
+2. What production issues have you faced in your system?
+
+Three main ones.
+
+1. Agents not cooperating: wrong routing and skipped steps.
+
+Symptom: each agent worked alone, but together they sometimes misread each other's output, and once the orchestrator skipped the policy validation agent.
+Cause: agents passed free text, and a prompt change to shorten answers changed the routing behavior.
+Fix: a fixed JSON contract for every agent, validated in code, mandatory steps enforced in code, not just in the prompt, and tool-selection checks in the DeepEval gate.
+Result: the gate caught the skipped step before release, and tool-selection accuracy stayed above 95%.
+
+
+2. Agent loops and repeated tool calls.
+
+Symptom: some requests became slow and expensive; traces showed agents calling the same MCP tool again and again.
+Cause: unclear tool descriptions, and no hard stop.
+Fix: step limits and timeouts, a rule against repeating a tool call without a new reason, clearer tool descriptions, and cost-per-request alerts in Azure Monitor.
+Result: runaway requests stopped, and OpenTelemetry traces made the next issue easy to spot.
